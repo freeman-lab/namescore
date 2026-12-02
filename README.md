@@ -7,20 +7,20 @@ Work in progress. Race / ethnicity works end to end. Language and religion comin
 
 ## Usage
 
-Using the CLI, first do a one-time `build` to fetch the necessary Census data
+Using the CLI, first do a one-time `build` to fetch the necessary Census data:
 
 ```sh
 uv run namescore data build --state NY
 ```
 
-Then run `score` on a file, mapping the column names as needed
+Then run `score` on a file (in this case, a state voter file), mapping the column names as needed:
 ```sh
 uv run namescore score voters.parquet -o scored.parquet \
     --last LASTNAME --first FIRSTNAME \
     --address RADDNUMBER,RPREDIRECTION,RSTREETNAME,RPOSTDIRECTION --zip RZIP5 --state NY
 ```
 
-To do the same thing in Python
+To do the same thing in Python:
 
 ```python
 import namescore as ns
