@@ -3,7 +3,7 @@
 An open source Python package for deriving scores for race / ethnicity, language, and religion, inferred from
 names and addresses.
 
-Work in progress. Race and ethnicity works end to end. Language and religion coming.
+Work in progress. Race / ethnicity works end to end. Language and religion coming.
 
 ## Usage
 
