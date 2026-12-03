@@ -89,14 +89,14 @@ Here are all the data sources currently used.
 
 | Source | Used for | License |
 |---|---|---|
-| Census 2010 surnames | P(group given surname) | public domain |
 | Rosenman, Olivella & Imai (2023), v9 | P(first / middle name given group) | CC0 |
-| 2020 P.L. 94-171 table P4 (blocks) | neighborhood composition | public domain |
-| TIGER/Line ADDRFEAT + FACES | address → block, block → ZCTA | public domain |
-| TIGER/Line TABBLOCK20 | lat/lon → block | public domain |
 | Lin et al. (2025), v2 | P(first name / surname given Asian group) | CC0 |
+| Census 2010 surnames | P(group given surname) | public domain |
+| 2020 Census P.L. 94-171 table P4 (blocks) | neighborhood composition | public domain |
 | ACS 2020–2024 table B02015 (tracts) | Asian groups by place | public domain |
 | ACS 2020–2024 PUMS (person files) | P(language at home given group, age, PUMA) | public domain |
+| TIGER/Line ADDRFEAT + FACES | address → block, block → ZCTA | public domain |
+| TIGER/Line TABBLOCK20 | lat/lon → block | public domain |
 | 2020 Census tract → PUMA relationship file | place → PUMA | public domain |
 
 ## Resources
