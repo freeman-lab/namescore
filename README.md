@@ -9,7 +9,7 @@ Work in progress. Race / ethnicity and language work end to end. Religion coming
 Using the CLI, first do a one-time `build` to fetch the necessary Census data:
 
 ```sh
-uv run namescore data build --state NY
+uv run namescore data build --states NY
 ```
 
 Then run `score` on a file (in this case, a state voter file), mapping the column names as needed:
@@ -17,7 +17,7 @@ Then run `score` on a file (in this case, a state voter file), mapping the colum
 ```sh
 uv run namescore score voters.parquet -o scored.parquet \
     --last LASTNAME --first FIRSTNAME \
-    --address RADDNUMBER,RPREDIRECTION,RSTREETNAME,RPOSTDIRECTION --zip RZIP5 --state NY
+    --address RADDNUMBER,RPREDIRECTION,RSTREETNAME,RPOSTDIRECTION --zip RZIP5 --states NY
 ```
 
 To do the same thing in Python:
@@ -29,7 +29,7 @@ out = ns.score(df, last="LASTNAME", address=["RADDNUMBER", "RSTREETNAME"], zip="
 
 The input can be any table: pandas, polars or Arrow in Python; CSV or parquet via the CLI. Column options name the input's columns.
 
-Each row needs a `last` name plus some location: a `zip`, a `geoid`, or `lat` and `lon`. You also need to specify the state(s) with `--state` (or `states=[...]` in Python), in order to source the correct reference data. Each state needs to be built first with `data build`.
+Each row needs a `last` name plus some location: a `zip`, a `geoid`, or `lat` and `lon`. You also need to specify the state(s) with `--states` (e.g. `--states NY` or `--states NY,NJ`; `states=[...]` in Python), in order to source the correct reference data. Each state needs to be built first with `data build`.
 
 By default `score` computes the race score. Use `--scores` (or `scores=[...]` in Python) to choose: `race`, `language`, or `race,language` for both. For language, also pass `--birth-date` (or `--age`).
 
@@ -83,7 +83,7 @@ Coming soon.
 
 ## Data
 
-`namescore data build --state NY` fetches everything that scoring needs: the national name lists, plus that state's TIGER data, census blocks, and ACS tables. It's the only thing that downloads. Scoring fails with the build command to run if something is missing. Downloads and built tables live in `$NAMESCORE_DATA_DIR`, or the platform's user data folder if that isn't set (e.g. `~/Library/Application Support/namescore` on macOS). Every download's SHA-256 is recorded in `lock.json`, and a built table is rebuilt only when its inputs or build step change. `namescore data status` shows what's there.
+`namescore data build --states NY` fetches everything that scoring needs: the national name lists, plus that state's TIGER data, census blocks, and ACS tables. It's the only thing that downloads. Scoring fails with the build command to run if something is missing. Downloads and built tables live in `$NAMESCORE_DATA_DIR`, or the platform's user data folder if that isn't set (e.g. `~/Library/Application Support/namescore` on macOS). Every download's SHA-256 is recorded in `lock.json`, and a built table is rebuilt only when its inputs or build step change. `namescore data status` shows what's there.
 
 Here are all the data sources currently used.
 

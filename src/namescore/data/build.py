@@ -101,6 +101,6 @@ def require(
     national_missing = not all(p.exists() for p in national)
     if missing_states or national_missing:
         what = ", ".join(missing_states) if missing_states else "the national name tables"
-        flags = " ".join(f"--state {s}" for s in (missing_states or states)) or "--state <XX>"
+        flags = "--states " + (",".join(missing_states or states) or "<XX>")
         raise MissingData(f"reference data for {what} isn't built in {store.root}; run `namescore data build {flags}`")
     return built

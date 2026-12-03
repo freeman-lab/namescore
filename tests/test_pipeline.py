@@ -191,7 +191,7 @@ def test_compound_surnames(store):
 
 
 def test_missing_data_says_what_to_build(tmp_path):
-    with pytest.raises(build.MissingData, match="namescore data build --state FL"):
+    with pytest.raises(build.MissingData, match="namescore data build --states FL"):
         ns.score(people(), address="addr", zip="zip", states=["FL"], geocode_only=True, store=DataStore(tmp_path))
 
 
@@ -282,7 +282,7 @@ def test_latlon_places_points_in_blocks(store_with_shapes):
 @needs_spatial
 def test_latlon_needs_block_shapes(store):
     t = pa.table({"lat": [40.8], "lon": [-73.97]})
-    with pytest.raises(build.MissingData, match="data build --state NY"):
+    with pytest.raises(build.MissingData, match="data build --states NY"):
         ns.score(t, lat="lat", lon="lon", states=["NY"], geocode_only=True, store=store)
 
 
@@ -319,7 +319,7 @@ def test_cli_rejects_bad_output_before_running(tmp_path, store):
 
     src = tmp_path / "in.csv"
     src.write_text("last,zip\nGARCIA,10025\n")
-    args = ["--data-dir", str(store.root), "score", str(src), "--zip", "zip", "--state", "NY", "--geocode-only"]
+    args = ["--data-dir", str(store.root), "score", str(src), "--zip", "zip", "--states", "NY", "--geocode-only"]
     bad = CliRunner().invoke(main, [*args, "-o", str(tmp_path / "out.xlsx")])
     assert bad.exit_code == 2 and "don't know how to write" in bad.output
     empty = tmp_path / "empty.csv"

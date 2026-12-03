@@ -30,14 +30,17 @@ def data() -> None:
 
 
 @data.command("build")
-@click.option("--state", "states", multiple=True, required=True, help="State to build (e.g. NY). Repeatable.")
+@click.option("--states", required=True, help="Comma-separated states to build (e.g. NY or NY,NJ).")
 @click.option("--year", default=tiger.TIGER_YEAR, show_default=True, help="TIGER/Line vintage.")
 @click.pass_obj
-def data_build(store: DataStore, states: tuple[str, ...], year: str) -> None:
+def data_build(store: DataStore, states: str, year: str) -> None:
     """Fetch and build everything scoring needs for STATES: the national name
-    tables, plus each state's TIGER address ranges and census block counts."""
+    tables, plus each state's TIGER data, census blocks and ACS tables."""
     t0 = time.time()
-    built = build.build(store, list(states), year)
+    state_list = _cols(states)
+    if not state_list:
+        raise click.UsageError("give at least one state, e.g. --states NY")
+    built = build.build(store, state_list, year)
     for p in [
         built.surnames,
         built.firstnames,
@@ -89,7 +92,7 @@ def _cols(value: str | None) -> list[str]:
 @click.option("--lon", help="Longitude column.")
 @click.option("--age", help="Age column (years); used by the language score.")
 @click.option("--birth-date", help="Birth-date column (YYYYMMDD, YYYY-MM-DD or MM/DD/YYYY); alternative to --age.")
-@click.option("--state", "states", multiple=True, help="State(s) the addresses are in. Repeatable.")
+@click.option("--states", help="Comma-separated states the people live in (e.g. NY or NY,NJ).")
 @click.option("--scores", default="race", show_default=True, help="Comma-separated scores to compute: race, language.")
 @click.option(
     "--race-detail", is_flag=True, help="Also output detailed Asian groups (race_detail_p_*), summing to race_p_asian."
@@ -114,7 +117,7 @@ def score(
     lon: str | None,
     age: str | None,
     birth_date: str | None,
-    states: tuple[str, ...],
+    states: str | None,
     scores: str,
     geocode_only: bool,
     race_detail: bool,
@@ -134,7 +137,7 @@ def score(
         lon=lon,
         age=age,
         birth_date=birth_date,
-        states=list(states),
+        states=_cols(states),
         scores=_cols(scores),
         geocode_only=geocode_only,
         race_detail=race_detail,
