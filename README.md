@@ -27,7 +27,7 @@ import namescore as ns
 out = ns.score(df, last="LASTNAME", address=["RADDNUMBER", "RSTREETNAME"], zip="RZIP5", states=["NY"])
 ```
 
-The input can be any table: pandas, polars or Arrow in Python; CSV or parquet via the CLI. Column options name the input's columns.
+The input can be any table: pandas, polars or Arrow in Python; CSV or parquet via the CLI. Column options name the input's columns. The output contains all input columns, in the same row order, plus the added location and score columns.
 
 Each row needs a `last` name plus some location: a `zip`, a `geoid`, or `lat` and `lon`. You also need to specify the state(s) with `--states` (e.g. `--states NY` or `--states NY,NJ`; `states=[...]` in Python), in order to source the correct reference data. Each state needs to be built first with `data build`.
 
