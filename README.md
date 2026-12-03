@@ -29,7 +29,7 @@ out = ns.score(df, last="LASTNAME", address=["RADDNUMBER", "RSTREETNAME"], zip="
 
 The input can be any table: pandas, polars or Arrow in Python; CSV or parquet via the CLI. Column options name the input's columns.
 
-Each row needs a `last` name plus some location: a `zip`, a `geoid`, or `lat` and `lon`. You also need to the state a file covers with `--state` (or `states=[...]` in Python), in order to source the correct reference data. Each state needs to be built first with `data build`.
+Each row needs a `last` name plus some location: a `zip`, a `geoid`, or `lat` and `lon`. You also need to specify the state(s) with `--state` (or `states=[...]` in Python), in order to source the correct reference data. Each state needs to be built first with `data build`.
 
 By default `score` computes the race score. Use `--scores` (or `scores=[...]` in Python) to choose: `race`, `language`, or `race,language` for both. For language, also pass `--birth-date` (or `--age`).
 
