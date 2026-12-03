@@ -62,6 +62,8 @@ def store(tmp_path):
         "WASHINGTON": _shares(black=87, white=10, hispanic=1, asian=0.5, native=0.5, other=1),
         "WILLIAMS": _shares(black=47, white=45, hispanic=3, asian=1, native=1, other=3),
         "DELAROSA": _shares(hispanic=89, white=5, asian=5, black=1),
+        "CHEN": _shares(asian=96, white=3, other=1),
+        "RAHMAN": _shares(asian=90, white=5, black=3, other=2),
         names.SURNAMES_OTHER: _shares(white=67, black=9, hispanic=14, asian=8, native=1, other=1),
     }
     cols = {"name": list(surnames), "count": [1000] * len(surnames)}
@@ -77,6 +79,19 @@ def store(tmp_path):
         cols[f"p_name_given_{g}"] = [given["MARIA"].get(g, 0.001), other_row[g]]
     _write(names.firstnames_path(s), pa.table(cols))
     _write(names.middlenames_path(s), pa.table(cols))
+    # Asian detail names: CHEN is a Chinese name, RAHMAN a South Asian one.
+    named = [d for d in names.ASIAN_DETAIL if d != "other_asian"]
+    asian_names = {"CHEN": {"chinese": 0.05}, "RAHMAN": {"south_asian": 0.002}}
+    cols = {"name": list(asian_names), "count": [100, 100]}
+    for d in named:
+        cols[f"p_name_given_{d}"] = [asian_names[n].get(d, 1e-7) for n in asian_names]
+    _write(names.asian_surnames_path(s), pa.table(cols))
+    _write(names.asian_firstnames_path(s), pa.table({k: v[:0] for k, v in pa.table(cols).to_pydict().items()}))
+    # BLOCK's tract: Asian residents 80% Chinese; the state: evenly mixed.
+    detail = {"geo_level": ["tract", "state"], "geoid": [BLOCK[:11], "36"], "asian": [1000.0, 1e6]}
+    for d in names.ASIAN_DETAIL:
+        detail[f"share_{d}"] = [0.8 if d == "chinese" else 0.2 / 6, 1 / 7]
+    _write(census.asian_detail_path(s, "NY"), pa.table(detail))
     return s
 
 
@@ -316,3 +331,125 @@ def test_cli_rejects_bad_output_before_running(tmp_path, store):
         main, [*args[:3], str(tmp_path / "nope.csv"), *args[4:], "-o", str(tmp_path / "o.csv")]
     )
     assert missing.exit_code == 2 and "doesn't exist" in missing.output
+
+
+# -- language ----------------------------------------------------------------
+
+
+@pytest.fixture()
+def store_with_language(store):
+    from namescore.data import pums
+
+    langs = pums.LANGUAGES
+    rows = []
+    # PUMA 04000 (where BLOCK's tract is): hispanic adults mostly Spanish, more
+    # so when older; Chinese-detail adults mostly Chinese and South Asian-detail
+    # adults mostly a South Asian language. The state rows are all English.
+    for puma, band in [("04000", b) for b in ("18-29", "65+", "all")] + [("state", b) for b in ("18-29", "65+", "all")]:
+        row = {"state_fips": "36", "puma": puma, "band": band}
+        for g in GROUPS:
+            mix = {"english": 1.0}
+            if puma != "state" and g == "hispanic":
+                mix = {"spanish": 0.9, "english": 0.1} if band == "65+" else {"spanish": 0.5, "english": 0.5}
+            for lang in langs:
+                row[f"p_{g}_{lang}"] = mix.get(lang, 0.0)
+        for d in names.ASIAN_DETAIL:
+            mix = {"english": 1.0}
+            if puma != "state" and d == "chinese":
+                mix = {"chinese": 0.8, "english": 0.2}
+            if puma != "state" and d == "south_asian":
+                mix = {"south_asian": 0.6, "english": 0.4}
+            for lang in langs:
+                row[f"p_asian_{d}_{lang}"] = mix.get(lang, 0.0)
+        rows.append(row)
+    _write(pums.language_prior_path(store, "NY"), pa.Table.from_pylist(rows))
+    _write(
+        pums.puma_map_path(store, "NY"),
+        pa.table({"state_fips": ["36"], "geo_level": ["tract"], "geoid": [BLOCK[:11]], "puma": ["04000"]}),
+    )
+    return store
+
+
+def test_language_mixes_group_probabilities(store_with_language):
+    t = pa.table({"last": ["GARCIA", "GARCIA", "GARCIA"], "geoid": [BLOCK, BLOCK, None], "age": ["70", "25", "70"]})
+    out = ns.score(
+        t, last="last", geoid="geoid", age="age", states=["NY"], scores=["language"], store=store_with_language
+    )
+    assert "race_p_hispanic" not in out.column_names  # race runs internally but only language is output
+    old, young, nowhere = out.to_pylist()
+    for r in (old, young, nowhere):
+        assert sum(
+            r[f"language_p_{lang}"] for lang in ("english", "spanish", "chinese", "south_asian", "other")
+        ) == pytest.approx(1)
+    assert old["language_p_spanish"] > young["language_p_spanish"] > 0.3  # age band matters
+    assert old["language_label"] == "spanish"
+    assert nowhere["language_p_english"] == pytest.approx(1)  # no place -> the state's row
+
+
+def test_language_birth_date_formats(store_with_language):
+    import datetime
+
+    y = datetime.date.today().year
+    t = pa.table(
+        {
+            "last": ["GARCIA"] * 4,
+            "geoid": [BLOCK] * 4,
+            "dob": [f"{y - 70}0101", f"{y - 70}-01-01", f"01/01/{y - 70}", f"{y - 25}0101"],
+        }
+    )
+    out = ns.score(
+        t, last="last", geoid="geoid", birth_date="dob", states=["NY"], scores=["language"], store=store_with_language
+    )
+    spanish = out.column("language_p_spanish").to_pylist()
+    assert spanish[0] == pytest.approx(spanish[1]) == pytest.approx(spanish[2])
+    assert spanish[0] > spanish[3]  # 70 vs 25 years old
+
+
+def test_language_needs_its_tables(store):
+    t = pa.table({"last": ["GARCIA"], "zip": ["10025"]})
+    with pytest.raises(build.MissingData, match="NY"):
+        ns.score(t, last="last", zip="zip", states=["NY"], scores=["language"], store=store)
+
+
+def test_age_and_birth_date_are_exclusive(store_with_language):
+    t = pa.table({"last": ["A"], "zip": ["10025"], "age": [30], "dob": ["19900101"]})
+    with pytest.raises(ValueError, match="not both"):
+        ns.score(
+            t,
+            last="last",
+            zip="zip",
+            age="age",
+            birth_date="dob",
+            states=["NY"],
+            scores=["language"],
+            store=store_with_language,
+        )
+
+
+# -- detailed race level -------------------------------------------------------
+
+
+def test_race_detail_is_off_by_default(store):
+    t = pa.table({"last": ["CHEN"], "geoid": [BLOCK]})
+    out = ns.score(t, last="last", geoid="geoid", states=["NY"], store=store)
+    assert not [c for c in out.column_names if c.startswith("race_detail")]
+
+
+def test_race_detail_splits_asian(store):
+    t = pa.table({"last": ["CHEN", "RAHMAN", "SMITH"], "geoid": [BLOCK] * 3})
+    out = ns.score(t, last="last", geoid="geoid", states=["NY"], race_detail=True, store=store).to_pylist()
+    for r in out:
+        detail = sum(r[f"race_detail_p_{d}"] for d in names.ASIAN_DETAIL)
+        assert detail == pytest.approx(r["race_p_asian"])  # nests inside race_p_asian
+    chen, rahman, _ = out
+    # Same place (80% Chinese among Asian residents), different names.
+    assert chen["race_detail_p_chinese"] > 0.9 * chen["race_p_asian"]
+    assert rahman["race_detail_p_south_asian"] > rahman["race_detail_p_chinese"]
+
+
+def test_language_uses_race_detail(store_with_language):
+    t = pa.table({"last": ["CHEN", "RAHMAN"], "geoid": [BLOCK, BLOCK]})
+    out = ns.score(t, last="last", geoid="geoid", states=["NY"], scores=["language"], store=store_with_language)
+    chen, rahman = out.to_pylist()
+    assert chen["language_label"] == "chinese"
+    assert rahman["language_p_south_asian"] > rahman["language_p_chinese"]

@@ -45,6 +45,11 @@ def data_build(store: DataStore, states: tuple[str, ...], year: str) -> None:
         *built.blockfaces,
         *built.block_zcta,
         *built.block_shapes,
+        *built.language_prior,
+        *built.puma_map,
+        *built.asian_detail,
+        built.asian_surnames,
+        built.asian_firstnames,
         *built.geo_prior,
     ]:
         click.echo(str(p))
@@ -58,7 +63,7 @@ def data_status(store: DataStore) -> None:
     click.echo(f"data dir: {store.root}")
     built = sorted(store.built.glob("**/*.parquet")) if store.built.exists() else []
     for p in built:
-        if not ({"blockfaces", "geo_prior", "names"} & set(p.parts)):
+        if {"addrfeat", "faces"} & set(p.parts):  # per-county TIGER caches, counted below
             continue
         meta = p.with_name(p.name + ".json")
         info = json.loads(meta.read_text()) if meta.exists() else {}
@@ -82,8 +87,13 @@ def _cols(value: str | None) -> list[str]:
 @click.option("--geoid", help="Column with census GEOIDs to use as-is (e.g. a previous run's `geoid`).")
 @click.option("--lat", help="Latitude column (WGS84 / NAD83 degrees).")
 @click.option("--lon", help="Longitude column.")
+@click.option("--age", help="Age column (years); used by the language score.")
+@click.option("--birth-date", help="Birth-date column (YYYYMMDD, YYYY-MM-DD or MM/DD/YYYY); alternative to --age.")
 @click.option("--state", "states", multiple=True, help="State(s) the addresses are in. Repeatable.")
-@click.option("--scores", default="race", show_default=True, help="Comma-separated scores to compute.")
+@click.option("--scores", default="race", show_default=True, help="Comma-separated scores to compute: race, language.")
+@click.option(
+    "--race-detail", is_flag=True, help="Also output detailed Asian groups (race_detail_p_*), summing to race_p_asian."
+)
 @click.option("--geocode-only", is_flag=True, help="Only locate rows: add geoid / geo_level / geo_source.")
 @click.option("--year", default=tiger.TIGER_YEAR, show_default=True, help="TIGER/Line vintage the data was built with.")
 @click.option(
@@ -102,9 +112,12 @@ def score(
     geoid: str | None,
     lat: str | None,
     lon: str | None,
+    age: str | None,
+    birth_date: str | None,
     states: tuple[str, ...],
     scores: str,
     geocode_only: bool,
+    race_detail: bool,
     year: str,
     memory_limit: str | None,
 ) -> None:
@@ -119,9 +132,12 @@ def score(
         geoid=geoid,
         lat=lat,
         lon=lon,
+        age=age,
+        birth_date=birth_date,
         states=list(states),
         scores=_cols(scores),
         geocode_only=geocode_only,
+        race_detail=race_detail,
         tiger_year=year,
     )
     with engine.session(memory_limit) as conn:

@@ -26,6 +26,7 @@ import math
 
 import duckdb
 
+from namescore import engine
 from namescore.locate.addressing import (
     address_tokens_table_sql,
     generic_tokens_sql,
@@ -299,6 +300,7 @@ def geocode_table(
     blockfaces: str,
     address_expr: str,
     zip_expr: str,
+    keep_intermediates: bool = False,
 ) -> str:
     """Run the full match; returns the name of a temp table with one row per
     ``_ns_row`` of *source*: ``block_geoid``, ``geocode_status``, ``geocode_street``.
@@ -340,4 +342,21 @@ def geocode_table(
         LEFT JOIN _ns_addresses a USING (_ns_row)
         LEFT JOIN _ns_best_all b USING (_ns_row)
     """)
+    if not keep_intermediates:
+        engine.drop(
+            conn,
+            "_ns_addresses",
+            "_ns_addresses_batch",
+            "_ns_persons_for_match",
+            "_ns_blockfaces_for_match",
+            "_ns_voter_index",
+            "_ns_blockface_index",
+            "_ns_candidate_pairs",
+            "_ns_pairs_hydrated",
+            "_ns_candidates",
+            "_ns_tied_names",
+            "_ns_tied_name_scores",
+            "_ns_best",
+            "_ns_best_all",
+        )
     return "_ns_geocoded"

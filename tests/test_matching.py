@@ -45,7 +45,7 @@ class Harness:
         )
 
     def run(self):
-        out = geocode_table(self.conn, "src", "bf", address_sql(["address"]), zip5_sql("zip"))
+        out = geocode_table(self.conn, "src", "bf", address_sql(["address"]), zip5_sql("zip"), keep_intermediates=True)
         return {r[0]: r[1:] for r in self.conn.execute(f"SELECT * FROM {out}").fetchall()}
 
     def candidates(self, row):

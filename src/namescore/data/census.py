@@ -16,6 +16,10 @@ shares.
 The table stores, per unit, ``ratio_<group> = share / state share``: the
 factor by which living there changes the odds of being in each group. That's
 exactly the geography term BISG multiplies a name's probabilities by.
+
+Also built here: the Asian-detail table (`build_asian_detail`), the share of
+each tract's, county's, ZCTA's and the state's Asian residents in each
+detailed group (ACS B02015), used by the race score's detailed level.
 """
 
 from __future__ import annotations
@@ -27,13 +31,13 @@ from pathlib import Path
 
 from namescore import engine
 from namescore.data import tiger
-from namescore.data.names import GROUPS
-from namescore.data.sources import PL94171_2020_BASE
+from namescore.data.names import ASIAN_DETAIL, GROUPS
+from namescore.data.sources import ACS_SUMMARY_BASE, PL94171_2020_BASE
 from namescore.data.store import DataStore, fingerprint
 
 log = logging.getLogger("namescore")
 
-STEP_VERSIONS = {"blocks": 1, "geo_prior": 1}
+STEP_VERSIONS = {"blocks": 1, "geo_prior": 1, "asian_detail": 1}
 
 # Pseudo-adults of the parent's composition added to every unit.
 SHRINKAGE_K = 10.0
@@ -209,4 +213,100 @@ def build_geo_prior(store: DataStore, state: str, year: str = tiger.TIGER_YEAR) 
         rows = conn.execute(f"SELECT count(*) FROM '{_esc(out)}'").fetchone()[0]
     store.mark_built(out, fp, rows=rows, k=k)
     log.info("built %s (%d units)", out, rows)
+    return out
+
+
+# -- Asian detailed groups by place --------------------------------------------
+
+ACS_YEAR = "2024"  # the 2020-2024 5-year release
+# Pseudo-residents of the parent's mix added to every unit's Asian population.
+ASIAN_SHRINKAGE_K = 10.0
+# ACS B02015 (Asian alone by selected groups) estimate columns per group, as
+# numbered in the 2024 release. "other_asian" is the total minus the named
+# groups.
+_B02015 = {
+    "chinese": [2, 8],  # Chinese except Taiwanese, Taiwanese
+    "japanese": [4, 7],  # Japanese, Okinawan
+    "korean": [5],
+    "filipino": [12],
+    "vietnamese": [19],
+    # Asian Indian, Bangladeshi, Bhutanese, Nepalese, Pakistani, Sikh, Sri Lankan, other South Asian
+    "south_asian": [21, 22, 23, 24, 25, 26, 27, 28],
+}
+
+
+def b02015_url(year: str = ACS_YEAR) -> str:
+    return f"{ACS_SUMMARY_BASE}/{year}/table-based-SF/data/5YRData/acsdt5y{year}-b02015.dat"
+
+
+def asian_detail_path(store: DataStore, state: str, year: str = ACS_YEAR) -> Path:
+    return store.built_path("census", f"acs{year}", "asian_detail", f"{tiger.state_fips(state)}.parquet")
+
+
+def build_asian_detail(store: DataStore, state: str, tiger_year: str = tiger.TIGER_YEAR) -> Path:
+    """Share of Asian residents in each detailed group, per tract, county, ZCTA
+    and state (ACS B02015), shrunk tract -> county -> state and ZCTA -> state."""
+    url = b02015_url()
+    path = store.fetch(url)
+    block_zcta = tiger.block_zcta_path(store, state, tiger_year)
+    out = asian_detail_path(store, state)
+    fp = fingerprint(
+        {
+            "url": url,
+            "sha256": store.recorded_hash(url),
+            "zcta": store.built_fingerprint(block_zcta),
+            "k": ASIAN_SHRINKAGE_K,
+            "v": STEP_VERSIONS["asian_detail"],
+        }
+    )
+    if store.is_fresh(out, fp):
+        return out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fips = tiger.state_fips(state)
+    k = ASIAN_SHRINKAGE_K
+
+    def col(n: int) -> str:
+        return f"COALESCE(TRY_CAST(B02015_E{n:03d} AS DOUBLE), 0)"
+
+    named = [d for d in ASIAN_DETAIL if d != "other_asian"]
+    counts = ", ".join(f"{' + '.join(col(n) for n in _B02015[d])} AS {d}" for d in named)
+    other = f"greatest({col(1)} - ({' + '.join(col(n) for d in named for n in _B02015[d])}), 0) AS other_asian"
+
+    def shrink(child: str, parent: str, key: str) -> str:
+        cols = ", ".join(f"(c.{d} + {k} * p.s_{d}) / (c.asian + {k}) AS s_{d}" for d in ASIAN_DETAIL)
+        return f"SELECT c.level, c.geoid, c.asian, {cols} FROM {child} c JOIN {parent} p ON p.geoid = {key}"
+
+    with engine.session() as conn:
+        conn.execute(f"""
+            CREATE TEMP TABLE raw AS
+            SELECT CASE WHEN GEO_ID LIKE '1400000US%' THEN 'tract' WHEN GEO_ID LIKE '0500000US%' THEN 'county'
+                        WHEN GEO_ID LIKE '860Z200US%' THEN 'zcta' ELSE 'state' END AS level,
+                   split_part(GEO_ID, 'US', 2) AS geoid, {col(1)} AS asian, {counts}, {other}
+            FROM read_csv('{_esc(path)}', delim = '|', header = true, all_varchar = true)
+            WHERE GEO_ID LIKE '1400000US{fips}%' OR GEO_ID LIKE '0500000US{fips}%' OR GEO_ID = '0400000US{fips}'
+               OR (GEO_ID LIKE '860Z200US%'
+                   AND split_part(GEO_ID, 'US', 2) IN (SELECT zcta FROM '{_esc(block_zcta)}'))
+        """)
+        shares = ", ".join(f"{d} / nullif(asian, 0) AS s_{d}" for d in ASIAN_DETAIL)
+        conn.execute(f"CREATE TEMP TABLE st AS SELECT level, geoid, asian, {shares} FROM raw WHERE level = 'state'")
+        if conn.execute("SELECT count(*) FROM st WHERE asian > 0").fetchone()[0] == 0:
+            raise ValueError(f"no Asian population found for state {fips} in {url}")
+
+        def level(name: str) -> str:
+            return f"(SELECT * FROM raw WHERE level = '{name}')"
+
+        conn.execute(f"CREATE TEMP TABLE co AS {shrink(level('county'), 'st', 'left(c.geoid, 2)')}")
+        conn.execute(f"CREATE TEMP TABLE tr AS {shrink(level('tract'), 'co', 'left(c.geoid, 5)')}")
+        conn.execute(f"CREATE TEMP TABLE zc AS {shrink(level('zcta'), 'st', repr(fips))}")
+        cols = ", ".join(f"s_{d} AS share_{d}" for d in ASIAN_DETAIL)
+        conn.execute(f"""
+            COPY (
+                SELECT level AS geo_level, geoid, asian, {cols} FROM (
+                    SELECT * FROM st UNION ALL SELECT * FROM co UNION ALL SELECT * FROM tr UNION ALL SELECT * FROM zc
+                ) ORDER BY 1, 2
+            ) TO '{_esc(out)}' (FORMAT parquet)
+        """)
+        rows = conn.execute(f"SELECT count(*) FROM '{_esc(out)}'").fetchone()[0]
+    store.mark_built(out, fp, rows=rows, state=fips, source=url)
+    log.info("built %s (%d places)", out, rows)
     return out

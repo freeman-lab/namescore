@@ -62,6 +62,42 @@ ROSENMAN_MIDDLE_NAME_GIVEN_RACE = _rosenman(
     "rosenman2023_middle_name_given_race", 7060189, "eef40ea73ac81cb9e7bca19e671fff4c3db2a2cb0215e1330294ec113cfba097"
 )
 
+_LIN_CITATION = (
+    "Lin, C., Ouyang, D. et al. (2025). Enabling disaggregation of Asian American subgroups: a dataset of Wikidata "
+    "names for disparity estimation. Scientific Data. doi:10.7910/DVN/LEOECM (version 2). Names of ~300k Wikidata "
+    "people by subgroup: Asian Indian, Chinese, Filipino, Japanese, Korean, Vietnamese."
+)
+
+
+def _lin(name: str, file_id: int, sha256: str) -> Source:
+    return Source(
+        name=name,
+        url=f"https://dataverse.harvard.edu/api/access/datafile/{file_id}?format=original",
+        sha256=sha256,
+        license="CC0 1.0",
+        citation=_LIN_CITATION,
+    )
+
+
+# As with Rosenman, both directions are needed: together they recover each name's counts (see names.py).
+LIN_SURNAME_GIVEN_SUBGROUP = _lin(
+    "lin2025_surname_given_subgroup", 10874274, "e8e3db536c7f5fa6bcb1d4c4bd9ea6d20f9b65a3674174e42103f7dda2afe2be"
+)
+LIN_SUBGROUP_GIVEN_SURNAME = _lin(
+    "lin2025_subgroup_given_surname", 10874262, "a9604f20f2c4afb3bb56078d867231c9b57b377a13bc847b5d945f744a8279af"
+)
+LIN_FIRSTNAME_GIVEN_SUBGROUP = _lin(
+    "lin2025_firstname_given_subgroup", 10874275, "baaf0a4d5fc4a6e326294aa820d0de5a1c47eae8bac34f7b5b816e904d61b022"
+)
+LIN_SUBGROUP_GIVEN_FIRSTNAME = _lin(
+    "lin2025_subgroup_given_firstname", 10874269, "6a439523e0d4cf03e21a1f567f0df101fbe9e77bbe251f62849329250a319eac"
+)
+
+ACS_SUMMARY_BASE = "https://www2.census.gov/programs-surveys/acs/summary_file"
+ACS_B02015_CITATION = (
+    "U.S. Census Bureau. American Community Survey 2020-2024 5-year, table B02015: Asian alone by selected groups."
+)
+
 PL94171_2020_BASE = "https://www2.census.gov/programs-surveys/decennial/2020/data/01-Redistricting_File--PL_94-171"
 PL94171_LICENSE = "Public domain (U.S. Census Bureau)"
 PL94171_CITATION = (
@@ -69,8 +105,15 @@ PL94171_CITATION = (
     "Hispanic or Latino, and not Hispanic or Latino by race for the population 18 years and over."
 )
 
+PUMS_LICENSE = "Public domain (U.S. Census Bureau)"
+PUMS_CITATION = (
+    "U.S. Census Bureau. American Community Survey 2020-2024 5-year Public Use Microdata Sample (person files): "
+    "language spoken at home (LANX, LANP), Hispanic origin, race, age, citizenship, PUMA."
+)
+TRACT_PUMA_CITATION = "U.S. Census Bureau. 2020 Census Tract to 2020 PUMA Relationship File."
+
 TIGER_LICENSE = "Public domain (U.S. Census Bureau)"
-TIGER_CITATION = "U.S. Census Bureau. TIGER/Line Shapefiles: ADDRFEAT and FACES layers."
+TIGER_CITATION = "U.S. Census Bureau. TIGER/Line Shapefiles: ADDRFEAT, FACES and TABBLOCK20 layers."
 
 NATIONAL = [
     CENSUS_SURNAMES_2010,
@@ -78,4 +121,8 @@ NATIONAL = [
     ROSENMAN_FIRST_NAME_GIVEN_RACE,
     ROSENMAN_MIDDLE_RACE_GIVEN_NAME,
     ROSENMAN_MIDDLE_NAME_GIVEN_RACE,
+    LIN_SURNAME_GIVEN_SUBGROUP,
+    LIN_SUBGROUP_GIVEN_SURNAME,
+    LIN_FIRSTNAME_GIVEN_SUBGROUP,
+    LIN_SUBGROUP_GIVEN_FIRSTNAME,
 ]

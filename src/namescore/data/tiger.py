@@ -157,10 +157,11 @@ def build_state(store: DataStore, state: str, year: str = TIGER_YEAR, workers: i
                   GROUP BY 1 ORDER BY 1)
             TO '{_esc(zctas)}' (FORMAT parquet)
         """)
+        zcta_rows = conn.execute(f"SELECT count(*) FROM '{_esc(zctas)}'").fetchone()[0]
     if unparsed:
         log.warning("%s: dropped %d address ranges with unparseable house numbers", state, unparsed)
     store.mark_built(out, fp, rows=rows, state=fips, counties=counties, year=year)
-    store.mark_built(zctas, fp, state=fips, year=year)
+    store.mark_built(zctas, fp, rows=zcta_rows, state=fips, year=year)
     log.info("built %s (%d blockfaces)", out, rows)
     return out
 

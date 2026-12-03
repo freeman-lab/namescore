@@ -18,6 +18,10 @@ For each person and group r::
 
 Output: ``race_p_<group>`` for the six groups (summing to 1), plus
 ``race_label`` (most likely group) and ``race_tier``.
+
+Optionally (`detail`), a second level within "asian": Chinese, South Asian,
+Korean, Vietnamese, Filipino, Japanese and other Asian (see `_detail`),
+as ``race_detail_p_<group>`` columns that sum to ``race_p_asian``.
 """
 
 from __future__ import annotations
@@ -27,8 +31,8 @@ from pathlib import Path
 
 import duckdb
 
-from namescore import normalize
-from namescore.data.names import GIVEN_NAMES_OTHER, GROUPS, SURNAMES_OTHER
+from namescore import engine, normalize
+from namescore.data.names import ASIAN_DETAIL, GIVEN_NAMES_OTHER, GROUPS, SURNAMES_OTHER
 
 # Tiers are plain cut-offs on the label's probability, the same for every
 # group: "High" means the model puts the label at 90% or more. Whether those
@@ -38,6 +42,10 @@ TIERS: list[tuple[str, float]] = [("High", 0.90), ("Medium", 0.75), ("Low", 0.50
 LOWEST_TIER = "Very Low"
 
 COLUMNS = [f"race_p_{g}" for g in GROUPS] + ["race_label", "race_tier"]
+# The detailed level within "asian": joint probabilities that sum to race_p_asian.
+DETAIL_COLUMNS = [f"race_detail_p_{d}" for d in ASIAN_DETAIL]
+DETAIL_TABLE = "_ns_race_detail"
+_NAMED = [d for d in ASIAN_DETAIL if d != "other_asian"]
 
 
 def _q(name: str) -> str:
@@ -64,9 +72,15 @@ def score(
     firstnames: Path,
     middlenames: Path,
     geo_prior: Sequence[Path],
+    detail: bool = False,
+    asian_surnames: Path | None = None,
+    asian_firstnames: Path | None = None,
+    asian_detail: Sequence[Path] = (),
+    default_state: str | None = None,
 ) -> str:
     """Score *source* rows (keyed by ``_ns_row``; *located* holds their
-    geography). Returns a temp table of ``_ns_row`` + `COLUMNS`."""
+    geography). Returns a temp table of ``_ns_row`` + `COLUMNS`. With
+    *detail*, also builds `DETAIL_TABLE` (``_ns_row`` + `DETAIL_COLUMNS`)."""
     s_keys = normalize.surname_keys_sql("s_tok")
     f_keys = normalize.firstname_keys_sql("f_tok")
     first_tok = normalize.tokens_sql(_q(first)) if first else "[]::VARCHAR[]"
@@ -142,4 +156,92 @@ def score(
         FROM p
         ORDER BY _ns_row
     """)
+    if detail:
+        _detail(conn, located, asian_surnames, asian_firstnames, asian_detail, default_state)
+    engine.drop(
+        conn, "_ns_name_keys", "_ns_race_terms", "_ns_surnames", "_ns_firstnames", "_ns_middlenames", "_ns_geo_prior"
+    )
     return "_ns_race"
+
+
+def _detail(
+    conn: duckdb.DuckDBPyConnection,
+    located: str,
+    asian_surnames: Path | None,
+    asian_firstnames: Path | None,
+    asian_detail: Sequence[Path],
+    default_state: str | None,
+) -> None:
+    """The detailed level within "asian".
+
+        P(detailed group | Asian, names, place)  ∝  P(surname | d) × P(first name | d) × share_d(place)
+
+    - P(name | d): Lin et al. (2025) for Chinese, South Asian, Korean,
+      Vietnamese, Filipino and Japanese. "other_asian" has no table, so a
+      listed name counts the average of the six for it; an unlisted name is
+      no evidence for any group.
+    - share_d(place): the share of the area's Asian residents in each group
+      (ACS B02015), from the tract, else county, else ZCTA, else state.
+
+    Multiplied by race_p_asian, so the detailed columns sum to it.
+    """
+    if not (asian_surnames and asian_firstnames and asian_detail and default_state):
+        raise ValueError("the detailed race level needs the Asian name and place tables")
+    conn.execute(
+        f"CREATE OR REPLACE TEMP TABLE _ns_asian_surnames AS SELECT * FROM read_parquet({_lit(asian_surnames)})"
+    )
+    conn.execute(
+        f"CREATE OR REPLACE TEMP TABLE _ns_asian_firstnames AS SELECT * FROM read_parquet({_lit(asian_firstnames)})"
+    )
+    conn.execute(f"CREATE OR REPLACE TEMP TABLE _ns_asian_detail AS SELECT * FROM read_parquet({_files(asian_detail)})")
+
+    def name_factor(t: str, keys: list[str], out: str) -> str:
+        """P(name | d) for the first key found; other_asian gets the mean of
+        the named groups; no match -> 1 for every group."""
+        found = " OR ".join(f"{t}{i}.name IS NOT NULL" for i in range(len(keys)))
+        cols = []
+        for d in _NAMED:
+            v = "COALESCE(" + ", ".join(f"{t}{i}.p_name_given_{d}" for i in range(len(keys))) + ")"
+            cols.append(f"CASE WHEN {found} THEN {v} ELSE 1.0 END AS {out}_{d}")
+        mean = " + ".join(
+            f"COALESCE({', '.join(f'{t}{i}.p_name_given_{d}' for i in range(len(keys)))})" for d in _NAMED
+        )
+        cols.append(f"CASE WHEN {found} THEN ({mean}) / {len(_NAMED)} ELSE 1.0 END AS {out}_other_asian")
+        return ", ".join(cols)
+
+    def joins(t: str, table: str, keys: list[str]) -> str:
+        out = []
+        for i, key in enumerate(keys):
+            earlier = "".join(f" AND {t}{j}.name IS NULL" for j in range(i))
+            out.append(f"LEFT JOIN {table} {t}{i} ON {t}{i}.name = k.{key}{earlier}")
+        return "\n".join(out)
+
+    s_keys, f_keys = ["s_joined", "s_first", "s_last"], ["f_first", "f_joined"]
+    place = ", ".join(
+        f"COALESCE(pt.share_{d}, pc.share_{d}, pz.share_{d}, ps.share_{d}, pd.share_{d}) AS place_{d}"
+        for d in ASIAN_DETAIL
+    )
+    conn.execute(f"""
+        CREATE OR REPLACE TEMP TABLE _ns_race_detail_terms AS
+        SELECT k._ns_row, {name_factor("as", s_keys, "sf")}, {name_factor("af", f_keys, "ff")}, {place}
+        FROM _ns_name_keys k
+        JOIN {located} l ON l._ns_row = k._ns_row
+        {joins("as", "_ns_asian_surnames", s_keys)}
+        {joins("af", "_ns_asian_firstnames", f_keys)}
+        LEFT JOIN _ns_asian_detail pt ON pt.geo_level = 'tract'
+             AND l.geo_level IN ('block', 'block_group', 'tract') AND pt.geoid = left(l.geoid, 11)
+        LEFT JOIN _ns_asian_detail pc ON pc.geo_level = 'county' AND pc.geoid = left(l.geoid, 5)
+        LEFT JOIN _ns_asian_detail pz ON pz.geo_level = 'zcta' AND pz.geoid = l.zcta
+        LEFT JOIN _ns_asian_detail ps ON ps.geo_level = 'state' AND ps.geoid = left(l.geoid, 2)
+        LEFT JOIN _ns_asian_detail pd ON pd.geo_level = 'state' AND pd.geoid = '{default_state}'
+    """)
+    unnorm = {d: f"(t.sf_{d} * t.ff_{d} * t.place_{d})" for d in ASIAN_DETAIL}
+    total = " + ".join(unnorm.values())
+    cols = ", ".join(f"r.race_p_asian * {unnorm[d]} / nullif({total}, 0) AS race_detail_p_{d}" for d in ASIAN_DETAIL)
+    conn.execute(f"""
+        CREATE OR REPLACE TEMP TABLE {DETAIL_TABLE} AS
+        SELECT r._ns_row, {cols}
+        FROM _ns_race r JOIN _ns_race_detail_terms t USING (_ns_row)
+        ORDER BY r._ns_row
+    """)
+    engine.drop(conn, "_ns_race_detail_terms", "_ns_asian_surnames", "_ns_asian_firstnames", "_ns_asian_detail")

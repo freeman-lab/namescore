@@ -191,6 +191,9 @@ def locate(
         {zcta_join}
         ORDER BY l._ns_row
     """)
+    engine.drop(
+        conn, "_ns_loc_in", "_ns_point_blocks", "_ns_block_shapes", "_ns_geocoded", "_ns_zctas", "_ns_need_address"
+    )
     return "_ns_located"
 
 

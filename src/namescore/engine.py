@@ -56,3 +56,11 @@ def load_spatial(conn: duckdb.DuckDBPyConnection, install: bool = False) -> None
         raise SpatialUnavailable(
             "DuckDB's spatial extension isn't installed; `namescore data build` installs it"
         ) from e
+
+
+def drop(conn: duckdb.DuckDBPyConnection, *names: str) -> None:
+    """Drop intermediate temp tables/views once a step is done with them, so a
+    statewide run doesn't hold every stage in memory at once."""
+    views = {r[0] for r in conn.execute("SELECT view_name FROM duckdb_views() WHERE temporary").fetchall()}
+    for name in names:
+        conn.execute(f"DROP {'VIEW' if name in views else 'TABLE'} IF EXISTS {name}")
