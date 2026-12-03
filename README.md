@@ -54,8 +54,8 @@ The address-matching rules are ported from the voter-file geocoding pipeline fro
 
 For race scoring (we're using race and ethnicity interchangeably), we use the Bayesian Improved Surname Geocoding (BISG) algorithm. It relies on two key pieces of information for each of six groups (white, black, hispanic, asian, native, other):
 
-- The frequency of surnames, first names, and middle names across groups
-- The frequency of races from the Census in a given location
+- The frequency of surnames, first names, and middle names across groups.
+- The frequency of races from the Census in a given location.
 
 Combining these two frequencies using Bayes rule gives us probabilities over race for a given name and location. Intuitively, if you know someone's name and location, you could simply look up how common their name is among different racial groups, but you also want to adjust that estimate by the actual density of those racial groups in their exact location. Putting the two pieces together gives a fairly good estimate of their race.
 
